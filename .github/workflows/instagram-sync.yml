@@ -24,13 +24,14 @@ jobs:
           import urllib.parse
           import urllib.error
 
-          token = os.environ["INSTAGRAM_ACCESS_TOKEN"]
+          token = os.environ["INSTAGRAM_ACCESS_TOKEN"].strip()
           params = urllib.parse.urlencode({
               "fields": "id,media_type,media_url,permalink,timestamp",
               "limit": 50
           })
 
-          url = "https://graph.instagram.com/me/media?" + params
+          url = "https://graph.facebook.com/v26.0/17841449031900191/media?" + params
+
           request = urllib.request.Request(
               url,
               headers={"Authorization": "Bearer " + token}
@@ -40,7 +41,12 @@ jobs:
               with urllib.request.urlopen(request, timeout=30) as response:
                   data = json.load(response)
           except urllib.error.HTTPError as error:
-              print("Instagram API HTTP error:", error.code)
+              print("HTTP error:", error.code)
+              details = json.load(error).get("error", {})
+              print("API error code:", details.get("code"))
+              print("API error subcode:", details.get("error_subcode"))
+              message = str(details.get("message", ""))
+              print("API message:", message.replace(token, "[REDACTED]"))
               raise SystemExit(1)
 
           posts = data.get("data", [])
@@ -53,4 +59,3 @@ jobs:
           print("Posts found:", len(posts))
           print("Photo posts found:", len(images))
           PY
-        
