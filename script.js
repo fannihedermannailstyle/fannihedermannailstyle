@@ -1,4 +1,4 @@
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
     /* Fejléc és mobilmenü */
 
     const header = document.querySelector(".site-header");
@@ -95,7 +95,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* Főoldali galéria */
 
-    const imageFiles = [
+    const localImages = [
         "IMG_8993.webp",
         "IMG_8973.webp",
         "IMG_8957.webp",
@@ -132,6 +132,41 @@ document.addEventListener("DOMContentLoaded", () => {
         "IMG_7520.webp"
     ];
 
+    let instagramImages = [];
+
+    try {
+        const response = await fetch(
+            "./images/instagram/gallery.json",
+            { cache: "no-store" }
+        );
+
+        if (response.ok) {
+            const data = await response.json();
+
+            if (Array.isArray(data)) {
+                instagramImages = [...new Set(data)]
+                    .filter(file =>
+                        typeof file === "string" &&
+                        /^[a-zA-Z0-9_-]+\.(webp|jpg|jpeg|png)$/.test(file)
+                    )
+                    .map(file => ({
+                        full: `./images/instagram/${file}`,
+                        thumb: `./images/instagram/${file}`
+                    }));
+            }
+        }
+    } catch (error) {
+        console.warn("Instagram gallery unavailable.", error);
+    }
+
+    const imageFiles = [
+        ...instagramImages,
+        ...localImages.map(file => ({
+            full: `./images/${file}`,
+            thumb: `./images/thumbs/${file}`
+        }))
+    ];
+
     const galleryGrid =
         document.getElementById("home-gallery-grid");
 
@@ -151,32 +186,33 @@ document.addEventListener("DOMContentLoaded", () => {
         pageStatus
     ) {
         let currentPage = 0;
+        let mobileView = window.innerWidth <= 768;
+        let imagesPerPage = mobileView ? 6 : 9;
 
-let imagesPerPage =
-    window.innerWidth <= 768 ? 6 : 9;
+        let totalPages =
+            Math.ceil(imageFiles.length / imagesPerPage);
 
-let totalPages =
-    Math.ceil(imageFiles.length / imagesPerPage);
+        window.addEventListener("resize", () => {
+            const isMobile = window.innerWidth <= 768;
 
-    let mobileView = window.innerWidth <= 768;
+            if (isMobile === mobileView) {
+                return;
+            }
 
-window.addEventListener("resize", () => {
-    const isMobile = window.innerWidth <= 768;
+            mobileView = isMobile;
+            imagesPerPage = isMobile ? 6 : 9;
 
-    if (isMobile === mobileView) {
-        return;
-    }
+            totalPages =
+                Math.ceil(imageFiles.length / imagesPerPage);
 
-    mobileView = isMobile;
-    imagesPerPage = isMobile ? 6 : 9;
-    totalPages =
-        Math.ceil(imageFiles.length / imagesPerPage);
-currentPage = 0;
-renderGallery();
-    
-});
+            currentPage = 0;
+
+            renderGallery();
+        });
+
         function renderGallery() {
             const start = currentPage * imagesPerPage;
+
             const pageImages = imageFiles.slice(
                 start,
                 start + imagesPerPage
@@ -187,7 +223,7 @@ renderGallery();
             const fragment =
                 document.createDocumentFragment();
 
-            pageImages.forEach((fileName, index) => {
+            pageImages.forEach((file, index) => {
                 const figure =
                     document.createElement("figure");
 
@@ -199,11 +235,12 @@ renderGallery();
 
                 figure.className = "home-gallery-card";
 
-                link.href = `./images/${fileName}`;
+                link.href = file.full;
                 link.target = "_blank";
                 link.rel = "noopener noreferrer";
 
-                image.src = `./images/thumbs/${fileName}`;
+                image.src = file.thumb;
+
                 image.alt =
                     `Fanni Hederman Nailstyle körömmunka ${
                         start + index + 1
@@ -226,7 +263,7 @@ renderGallery();
                 currentPage === 0;
 
             nextButton.disabled =
-                currentPage === totalPages - 1;
+                currentPage >= totalPages - 1;
         }
 
         previousButton.addEventListener("click", () => {
@@ -246,6 +283,7 @@ renderGallery();
         renderGallery();
     }
 });
+
 /* GYIK – egyszerre csak egy kérdés legyen nyitva */
 
 const faqItems = document.querySelectorAll(".faq-item");
@@ -261,6 +299,7 @@ faqItems.forEach((item) => {
         });
     });
 });
+
 /* GYIK – egyszerre csak egy kategória legyen nyitva */
 
 const faqGroups = document.querySelectorAll(".faq-group");
