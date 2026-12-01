@@ -4,58 +4,212 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '17,47 * * * *'
+  push:
+    branches:
+      - main
 
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: instagram-pages
+  cancel-in-progress: false
 
 jobs:
   instagram-sync:
     runs-on: ubuntu-latest
 
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
-      - name: Test Instagram API
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Install Pillow
+        run: python3 -m pip install Pillow
+
+      - name: Download Instagram images
         env:
           INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
         run: |
           python3 - <<'PY'
           import os
+          import io
           import json
+          import re
           import urllib.request
           import urllib.parse
           import urllib.error
+          from pathlib import Path
+          from PIL import Image, ImageOps
 
           token = os.environ["INSTAGRAM_ACCESS_TOKEN"].strip()
-          params = urllib.parse.urlencode({
-              "fields": "id,media_type,media_url,permalink,timestamp",
-              "limit": 50
-          })
 
-          url = "https://graph.facebook.com/v26.0/17841449031900191/media?" + params
+          folder = Path("images/instagram")
+          folder.mkdir(parents=True, exist_ok=True)
 
-          request = urllib.request.Request(
-              url,
-              headers={"Authorization": "Bearer " + token}
+          manifest = folder / "gallery.json"
+
+          def api_request(endpoint, params):
+              url = (
+                  "https://graph.facebook.com/v26.0/"
+                  + endpoint
+                  + "?"
+                  + urllib.parse.urlencode(params)
+              )
+
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": "Bearer " + token
+                  }
+              )
+
+              try:
+                  with urllib.request.urlopen(
+                      request, timeout=30
+                  ) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  print("Instagram API HTTP error:", error.code)
+                  raise SystemExit(1)
+
+          def save_image(media_id, media_url):
+              media_id = str(media_id)
+
+              if not re.fullmatch(r"[0-9]+", media_id):
+                  return None
+
+              filename = media_id + ".webp"
+              destination = folder / filename
+
+              if destination.exists():
+                  return filename
+
+              if not media_url:
+                  return None
+
+              try:
+                  with urllib.request.urlopen(
+                      media_url, timeout=60
+                  ) as response:
+                      content = response.read()
+
+                  with Image.open(io.BytesIO(content)) as image:
+                      image = ImageOps.exif_transpose(image)
+                      image = image.convert("RGB")
+                      image.thumbnail((1600, 1600))
+                      image.save(
+                          destination,
+                          "WEBP",
+                          quality=88
+                      )
+
+                  print("Downloaded:", filename)
+                  return filename
+
+              except Exception:
+                  print("Image download failed:", media_id)
+                  return None
+
+          data = api_request(
+              "17841449031900191/media",
+              {
+                  "fields": "id,media_type,media_url,timestamp",
+                  "limit": 50
+              }
           )
 
-          try:
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  data = json.load(response)
-          except urllib.error.HTTPError as error:
-              print("HTTP error:", error.code)
-              details = json.load(error).get("error", {})
-              print("API error code:", details.get("code"))
-              print("API error subcode:", details.get("error_subcode"))
-              message = str(details.get("message", ""))
-              print("API message:", message.replace(token, "[REDACTED]"))
-              raise SystemExit(1)
+          posts = sorted(
+              data.get("data", []),
+              key=lambda post: post.get("timestamp", ""),
+              reverse=True
+          )
 
-          posts = data.get("data", [])
-          images = [
-              post for post in posts
-              if post.get("media_type") in ["IMAGE", "CAROUSEL_ALBUM"]
-          ]
+          gallery = []
 
-          print("Instagram API connection successful!")
-          print("Posts found:", len(posts))
-          print("Photo posts found:", len(images))
+          for post in posts:
+              media_type = post.get("media_type")
+
+              if media_type == "IMAGE":
+                  filename = save_image(
+                      post["id"],
+                      post.get("media_url")
+                  )
+
+                  if filename:
+                      gallery.append(filename)
+
+              elif media_type == "CAROUSEL_ALBUM":
+                  children = api_request(
+                      post["id"] + "/children",
+                      {
+                          "fields": "id,media_type,media_url",
+                          "limit": 100
+                      }
+                  )
+
+                  for child in children.get("data", []):
+                      if child.get("media_type") == "IMAGE":
+                          filename = save_image(
+                              child["id"],
+                              child.get("media_url")
+                          )
+
+                          if filename:
+                              gallery.append(filename)
+
+          if manifest.exists():
+              previous = json.loads(
+                  manifest.read_text(encoding="utf-8")
+              )
+
+              gallery.extend(
+                  filename for filename in previous
+                  if isinstance(filename, str)
+                  and re.fullmatch(r"[0-9]+\.webp", filename)
+                  and (folder / filename).is_file()
+              )
+
+          gallery = list(dict.fromkeys(gallery))
+
+          manifest.write_text(
+              json.dumps(gallery, indent=2) + "\n",
+              encoding="utf-8"
+          )
+
+          print("Instagram sync successful!")
+          print("Gallery images:", len(gallery))
           PY
+
+      - name: Save Instagram images
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add images/instagram
+
+          if git diff --cached --quiet; then
+            echo "No new images"
+          else
+            git commit -m "Update Instagram gallery"
+            git push origin main
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: '.'
+
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
