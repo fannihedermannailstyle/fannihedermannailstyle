@@ -1,0 +1,56 @@
+name: Instagram Sync
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17,47 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  instagram-sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Test Instagram API
+        env:
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import urllib.request
+          import urllib.parse
+          import urllib.error
+
+          token = os.environ["INSTAGRAM_ACCESS_TOKEN"]
+          params = urllib.parse.urlencode({
+              "fields": "id,media_type,media_url,permalink,timestamp",
+              "limit": 50
+          })
+
+          url = "https://graph.instagram.com/me/media?" + params
+          request = urllib.request.Request(
+              url,
+              headers={"Authorization": "Bearer " + token}
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  data = json.load(response)
+          except urllib.error.HTTPError as error:
+              print("Instagram API HTTP error:", error.code)
+              raise SystemExit(1)
+
+          posts = data.get("data", [])
+          images = [
+              post for post in posts
+              if post.get("media_type") in ["IMAGE", "CAROUSEL_ALBUM"]
+          ]
+
+          print("Instagram API connection successful!")
+          print("Posts found:", len(posts))
+          print("Photo posts found:", len(images))
+          PY
+        
