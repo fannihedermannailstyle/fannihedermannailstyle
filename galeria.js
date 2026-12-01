@@ -1,5 +1,5 @@
-document.addEventListener("DOMContentLoaded", () => {
-    const imageFiles = [
+document.addEventListener("DOMContentLoaded", async () => {
+    const localImages = [
         "IMG_8993.webp",
         "IMG_8973.webp",
         "IMG_8957.webp",
@@ -46,6 +46,40 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
     }
 
+    let instagramImages = [];
+
+    try {
+        const response = await fetch(
+            "./images/instagram/gallery.json",
+            { cache: "no-store" }
+        );
+
+        if (response.ok) {
+            const data = await response.json();
+
+            if (Array.isArray(data)) {
+                instagramImages = data
+                    .filter(file =>
+                        typeof file === "string" &&
+                        /^[a-zA-Z0-9_-]+\.(webp|jpg|jpeg|png)$/.test(file)
+                    )
+                    .map(file =>
+                        `./images/instagram/${file}`
+                    );
+            }
+        }
+    } catch (error) {
+        console.warn(
+            "Instagram gallery unavailable.",
+            error
+        );
+    }
+
+    const imageFiles = [...new Set([
+        ...instagramImages,
+        ...localImages.map(file => `./images/${file}`)
+    ])];
+
     const imagesPerPage = 12;
     let displayedImages = 0;
 
@@ -70,11 +104,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
             figure.className = "full-gallery-card";
 
-            link.href = `./images/${fileName}`;
+            link.href = fileName;
             link.target = "_blank";
             link.rel = "noopener noreferrer";
 
-            image.src = `./images/${fileName}`;
+            image.src = fileName;
 
             image.alt =
                 `Fanni Hederman Nailstyle körömmunka ${
@@ -93,9 +127,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         displayedImages += nextImages.length;
 
-        if (displayedImages >= imageFiles.length) {
-            loadMoreButton.hidden = true;
-        }
+        loadMoreButton.hidden =
+            displayedImages >= imageFiles.length;
     }
 
     loadMoreButton.addEventListener(
